@@ -11,7 +11,8 @@
   },
   "kv_namespaces": [
     {
-      "binding": "QUOTES"
+      "binding": "QUOTES",
+      "id": "f7df2c0ef59749bb99278a3d3e5e5f3c"
     }
   ],
   "observability": {
