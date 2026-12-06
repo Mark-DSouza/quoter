@@ -3,18 +3,30 @@ import { describe, expect, it } from "vitest";
 
 const BASE = "https://quoter.test";
 
+interface StoredQuote {
+  quote: string;
+  author: string;
+  fetchedAt: string;
+}
+
 function get(path = "/api/quote") {
   return exports.default.fetch(`${BASE}${path}`);
 }
 
-function post(body: string, token: string | null = "test-token") {
+function post(body: string, token: string | null = "test-token", scheme = "Bearer") {
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (token !== null) headers.authorization = `Bearer ${token}`;
+  if (token !== null) headers.authorization = `${scheme} ${token}`;
   return exports.default.fetch(`${BASE}/api/quote`, { method: "POST", headers, body });
 }
 
 function postQuote(quote: unknown, author: unknown, token?: string | null) {
   return post(JSON.stringify({ quote, author }), token);
+}
+
+async function storedQuote(): Promise<StoredQuote> {
+  const res = await get();
+  expect(res.status).toBe(200);
+  return (await res.json()) as StoredQuote;
 }
 
 describe("the page", () => {
@@ -27,13 +39,14 @@ describe("the page", () => {
 });
 
 describe("/api/quote with an unsupported method", () => {
-  it.each(["PUT", "DELETE", "PATCH"])("responds to %s with 405 and an Allow header", async (method) => {
+  it.each(["PUT", "DELETE", "PATCH"])("responds to %s with an uncacheable 405 and an Allow header", async (method) => {
     const res = await exports.default.fetch(`${BASE}/api/quote`, {
       method,
       headers: { authorization: "Bearer test-token" },
     });
     expect(res.status).toBe(405);
     expect(res.headers.get("allow")).toBe("GET, HEAD, POST");
+    expect(res.headers.get("cache-control")).toContain("no-store");
   });
 });
 
@@ -46,13 +59,19 @@ describe("POST /api/quote", () => {
     const got = await get();
     expect(got.status).toBe(200);
     expect(got.headers.get("cache-control")).toContain("no-store");
-    const body = (await got.json()) as { quote: string; author: string; fetchedAt: string };
+    const body = (await got.json()) as StoredQuote;
     expect(body.quote).toBe("Well begun is half done.");
     expect(body.author).toBe("Aristotle");
     expect(body.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
     const fetchedAt = Date.parse(body.fetchedAt);
     expect(fetchedAt).toBeGreaterThanOrEqual(before - 1000);
     expect(fetchedAt).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
+  it("accepts the auth scheme in any letter case", async () => {
+    const res = await post(JSON.stringify({ quote: "Case matters not.", author: "RFC 7235" }), "test-token", "bearer");
+    expect(res.status).toBe(200);
+    expect((await storedQuote()).quote).toBe("Case matters not.");
   });
 
   it.each([
@@ -65,8 +84,7 @@ describe("POST /api/quote", () => {
     const res = await postQuote("Intruder", "Stranger", token);
     expect(res.status).toBe(401);
 
-    const body = (await (await get()).json()) as { quote: string };
-    expect(body.quote).toBe("Original");
+    expect((await storedQuote()).quote).toBe("Original");
   });
 
   const tooLong = "x".repeat(1001);
@@ -89,24 +107,22 @@ describe("POST /api/quote", () => {
     const res = await post(body);
     expect(res.status).toBe(400);
 
-    const stored = (await (await get()).json()) as { quote: string };
-    expect(stored.quote).toBe("Original");
+    expect((await storedQuote()).quote).toBe("Original");
   });
 
   it("overwrites the previous quote with a second valid POST", async () => {
     await postQuote("First quote", "First Author");
     const res = await postQuote("Second quote", "Second Author");
     expect(res.status).toBe(200);
-    const returned = (await res.json()) as { quote: string; author: string; fetchedAt: string };
+    const returned = (await res.json()) as StoredQuote;
     expect(returned.quote).toBe("Second quote");
 
-    const stored = (await (await get()).json()) as { quote: string; author: string; fetchedAt: string };
-    expect(stored).toEqual(returned);
+    expect(await storedQuote()).toEqual(returned);
   });
 
   it("stores the quote and author trimmed of surrounding whitespace", async () => {
     await postQuote("  Padded quote \n", "\tPadded Author ");
-    const stored = (await (await get()).json()) as { quote: string; author: string };
+    const stored = await storedQuote();
     expect(stored.quote).toBe("Padded quote");
     expect(stored.author).toBe("Padded Author");
   });

@@ -1,16 +1,19 @@
 const QUOTE_KEY = "current";
 const MAX_LENGTH = 1000;
 
-interface StoredQuote {
+interface Quote {
   quote: string;
   author: string;
+}
+
+interface StoredQuote extends Quote {
   fetchedAt: string;
 }
 
 const NO_CACHE = { "cache-control": "no-store, max-age=0" };
 
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: NO_CACHE });
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return Response.json(body, { status, headers: { ...NO_CACHE, ...headers } });
 }
 
 async function getQuote(env: Env): Promise<Response> {
@@ -27,7 +30,7 @@ async function sha256(text: string): Promise<ArrayBuffer> {
 // length: timingSafeEqual needs that, and it keeps the token's length secret.
 async function isAuthorized(request: Request, env: Env): Promise<boolean> {
   const header = request.headers.get("authorization") ?? "";
-  const match = /^Bearer (.+)$/.exec(header);
+  const match = /^Bearer (.+)$/i.exec(header);
   if (!match || !env.QUOTER_TOKEN) return false;
   const [given, expected] = await Promise.all([sha256(match[1]), sha256(env.QUOTER_TOKEN)]);
   return crypto.subtle.timingSafeEqual(given, expected);
@@ -40,7 +43,7 @@ function cleanField(value: unknown): string | null {
   return trimmed.length > 0 && trimmed.length <= MAX_LENGTH ? trimmed : null;
 }
 
-async function parseQuote(request: Request): Promise<{ quote: string; author: string } | null> {
+async function parseQuote(request: Request): Promise<Quote | null> {
   let body: unknown;
   try {
     body = await request.json();
@@ -77,10 +80,7 @@ export default {
         case "POST":
           return setQuote(request, env);
         default:
-          return new Response("Method Not Allowed", {
-            status: 405,
-            headers: { allow: "GET, HEAD, POST" },
-          });
+          return json({ error: "Method Not Allowed" }, 405, { allow: "GET, HEAD, POST" });
       }
     }
     return env.ASSETS.fetch(request);
