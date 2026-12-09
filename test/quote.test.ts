@@ -36,6 +36,14 @@ describe("the page", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(await res.text()).toContain('id="quote"');
   });
+
+  it("links a stylesheet that is served as CSS", async () => {
+    const page = await (await get("/")).text();
+    expect(page).toContain('href="/style.css"');
+    const res = await get("/style.css");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/css");
+  });
 });
 
 describe("/api/quote with an unsupported method", () => {
