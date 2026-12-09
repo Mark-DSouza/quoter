@@ -56,6 +56,16 @@ body {
   transition: color 2s ease;
 }
 
+/* Staleness marker: faint, out of the way, only shown when quotes stop arriving. */
+#stale {
+  position: absolute;
+  right: 1.2em;
+  bottom: 1em;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  color: #5a554b;
+}
+
 /* Night palette, 22:00 to 07:00 local time: far dimmer so it doesn't light the room. */
 html.night,
 html.night body {
@@ -68,4 +78,8 @@ html.night body {
 
 html.night #author {
   color: #34312b;
+}
+
+html.night #stale {
+  color: #2a2823;
 }

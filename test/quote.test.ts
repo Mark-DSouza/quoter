@@ -46,6 +46,20 @@ describe("the page", () => {
   });
 });
 
+describe("the service worker", () => {
+  it("is served as JavaScript at /sw.js, for a root-wide scope", async () => {
+    const res = await get("/sw.js");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("javascript");
+  });
+
+  it("is revalidated on every request, so a new deploy reaches the tablet", async () => {
+    const res = await get("/sw.js");
+    const cacheControl = res.headers.get("cache-control") ?? "";
+    expect(cacheControl).toMatch(/no-cache|no-store|max-age=0\b/);
+  });
+});
+
 describe("/api/quote with an unsupported method", () => {
   it.each(["PUT", "DELETE", "PATCH"])("responds to %s with an uncacheable 405 and an Allow header", async (method) => {
     const res = await exports.default.fetch(`${BASE}/api/quote`, {

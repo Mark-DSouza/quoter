@@ -5,22 +5,26 @@
   "use strict";
 
   var POLL_MS = 5 * 60 * 1000;
-  var PALETTE_CHECK_MS = 60 * 1000;
+  var CLOCK_CHECK_MS = 60 * 1000; // rechecks the palette and staleness
   var FADE_MS = 600; // matches the opacity transition in style.css
   var DRIFT_PX = 8; // burn-in offset range, in each direction
   var MIN_FONT_PX = 8;
   var NIGHT_FROM_HOUR = 22;
   var NIGHT_UNTIL_HOUR = 7;
   var PLACEHOLDER = { quote: "No quote yet.", author: "" };
+  var STALE_AFTER_MS = 3 * 60 * 60 * 1000;
+  var STORAGE_KEY = "quoter.lastQuote";
 
   var root = document.documentElement;
   var card = document.getElementById("card");
   var quoteEl = document.getElementById("quote");
   var authorEl = document.getElementById("author");
+  var staleEl = document.getElementById("stale");
 
   var shownKey = null; // identifies what is on screen, so unchanged quotes aren't redrawn
   var swapTimer = null;
   var requestInFlight = false;
+  var shownFetchedAt = null; // fetchedAt of the quote on screen, for the staleness marker
 
   // ---- Layout -------------------------------------------------------------
 
@@ -94,11 +98,74 @@
   }
 
   function showQuote(data) {
+    shownFetchedAt = data.fetchedAt;
+    applyStaleness();
     show(data, "q:" + data.fetchedAt + "\n" + data.quote + "\n" + data.author);
   }
 
   function showPlaceholder() {
+    shownFetchedAt = null;
+    applyStaleness();
     show(PLACEHOLDER, "placeholder");
+  }
+
+  // ---- Last good quote ----------------------------------------------------
+
+  // localStorage can be missing, disabled or full; then the page simply
+  // starts from "Loading…" as it would on a first visit.
+  function storage() {
+    try {
+      return window.localStorage || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function loadSaved() {
+    var store = storage();
+    if (!store) return null;
+    try {
+      var data = JSON.parse(store.getItem(STORAGE_KEY));
+      return isQuote(data) ? data : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function save(data) {
+    var store = storage();
+    if (!store) return;
+    try {
+      store.setItem(STORAGE_KEY, JSON.stringify({ quote: data.quote, author: data.author, fetchedAt: data.fetchedAt }));
+    } catch (e) {
+      // Not saved; the quote still shows, it just won't survive a reload.
+    }
+  }
+
+  function forgetSaved() {
+    var store = storage();
+    if (!store) return;
+    try {
+      store.removeItem(STORAGE_KEY);
+    } catch (e) {
+      // Nothing to do.
+    }
+  }
+
+  // ---- Staleness marker ---------------------------------------------------
+
+  // A faint corner note when the quote on screen arrived more than
+  // STALE_AFTER_MS ago, so a stalled pipeline is visible. Rechecked on a timer
+  // as well as whenever a quote is shown.
+  function applyStaleness() {
+    var fetched = shownFetchedAt ? Date.parse(shownFetchedAt) : NaN;
+    var age = new Date().getTime() - fetched;
+    if (isNaN(fetched) || age <= STALE_AFTER_MS) {
+      staleEl.style.display = "none";
+      return;
+    }
+    staleEl.textContent = "Last new quote " + Math.floor(age / (60 * 60 * 1000)) + " h ago";
+    staleEl.style.display = "";
   }
 
   // ---- Fetching -----------------------------------------------------------
@@ -118,6 +185,7 @@
       if (xhr.readyState !== 4) return;
       requestInFlight = false;
       if (xhr.status === 404) {
+        forgetSaved();
         showPlaceholder();
         return;
       }
@@ -128,7 +196,9 @@
       } catch (e) {
         return;
       }
-      if (isQuote(data)) showQuote(data);
+      if (!isQuote(data)) return;
+      save(data);
+      showQuote(data);
     };
     xhr.send();
   }
@@ -162,10 +232,28 @@
     el.className = (" " + el.className + " ").replace(" " + name + " ", " ").replace(/^\s+|\s+$/g, "");
   }
 
+  // ---- Offline start ------------------------------------------------------
+
+  // The service worker keeps the page's own files for offline starts. Browsers
+  // without it still show and refresh quotes; they just need the network to load.
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").then(null, function () {
+        // Registration failed (e.g. not a secure context); carry on without it.
+      });
+    }, false);
+  }
+
   // ---- Wiring -------------------------------------------------------------
 
-  function onBecameVisible() {
+  function onClockTick() {
     applyPalette();
+    applyStaleness();
+  }
+
+  function onBecameVisible() {
+    onClockTick();
     check();
   }
 
@@ -189,11 +277,17 @@
   }
 
   applyPalette();
-  fit();
+  var saved = loadSaved();
+  if (saved) {
+    showQuote(saved);
+  } else {
+    fit();
+  }
   check();
   setInterval(check, POLL_MS);
-  setInterval(applyPalette, PALETTE_CHECK_MS);
+  setInterval(onClockTick, CLOCK_CHECK_MS);
   watchVisibility();
   window.addEventListener("resize", onResize, false);
   window.addEventListener("orientationchange", onResize, false);
+  registerServiceWorker();
 })();
