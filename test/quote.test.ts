@@ -60,6 +60,64 @@ describe("the service worker", () => {
   });
 });
 
+interface Manifest {
+  name?: string;
+  short_name?: string;
+  start_url?: string;
+  display?: string;
+  theme_color?: string;
+  background_color?: string;
+  icons?: { src: string; sizes: string; type?: string; purpose?: string }[];
+}
+
+async function manifest(): Promise<Manifest> {
+  const res = await get("/manifest.webmanifest");
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toMatch(/application\/(manifest\+)?json/);
+  return (await res.json()) as Manifest;
+}
+
+describe("the web app manifest", () => {
+  it("is linked from the page", async () => {
+    const page = await (await get("/")).text();
+    expect(page).toMatch(/<link rel="manifest" href="\/manifest\.webmanifest">/);
+  });
+
+  it("has what Chrome needs to offer an install, launching full-screen", async () => {
+    const m = await manifest();
+    expect(m.name).toBeTruthy();
+    expect(m.short_name).toBeTruthy();
+    expect(m.start_url).toBe("/");
+    expect(m.display).toBe("fullscreen");
+    expect(m.theme_color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(m.background_color).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it("names 192px, 512px and maskable icons", async () => {
+    const icons = (await manifest()).icons ?? [];
+    const sizes = icons.map((icon) => icon.sizes);
+    expect(sizes).toContain("192x192");
+    expect(sizes).toContain("512x512");
+    expect(icons.some((icon) => (icon.purpose ?? "").split(" ").includes("maskable"))).toBe(true);
+  });
+
+  it("names icons that are served as PNG images", async () => {
+    const icons = (await manifest()).icons ?? [];
+    expect(icons.length).toBeGreaterThan(0);
+    for (const icon of icons) {
+      const res = await get(icon.src);
+      expect(res.status, icon.src).toBe(200);
+      expect(res.headers.get("content-type"), icon.src).toContain("image/png");
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      // PNG signature, then the IHDR width and height as big-endian 32-bit ints.
+      expect(Array.from(bytes.slice(0, 8)), icon.src).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+      const view = new DataView(bytes.buffer);
+      const [w, h] = icon.sizes.split("x").map(Number);
+      expect([view.getUint32(16), view.getUint32(20)], icon.src).toEqual([w, h]);
+    }
+  });
+});
+
 describe("/api/quote with an unsupported method", () => {
   it.each(["PUT", "DELETE", "PATCH"])("responds to %s with an uncacheable 405 and an Allow header", async (method) => {
     const res = await exports.default.fetch(`${BASE}/api/quote`, {

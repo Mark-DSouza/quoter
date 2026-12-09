@@ -245,6 +245,31 @@
     }, false);
   }
 
+  // ---- Keeping the screen on ----------------------------------------------
+
+  // Asks the browser to keep the screen on. The browser drops the lock whenever
+  // the page is hidden, so this runs again each time the page becomes visible.
+  // Browsers without the Wake Lock API, or that refuse the request (no secure
+  // context, battery saver, no user activation yet), simply skip it.
+  var wakeLock = null;
+
+  function requestWakeLock() {
+    if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") return;
+    if (wakeLock && !wakeLock.released) return;
+    var pending;
+    try {
+      pending = navigator.wakeLock.request("screen");
+    } catch (e) {
+      return;
+    }
+    if (!pending || typeof pending.then !== "function") return;
+    pending.then(function (lock) {
+      wakeLock = lock;
+    }, function () {
+      // Refused; the screen follows the device's own timeout instead.
+    });
+  }
+
   // ---- Wiring -------------------------------------------------------------
 
   function onClockTick() {
@@ -255,6 +280,7 @@
   function onBecameVisible() {
     onClockTick();
     check();
+    requestWakeLock();
   }
 
   function watchVisibility() {
@@ -290,4 +316,5 @@
   window.addEventListener("resize", onResize, false);
   window.addEventListener("orientationchange", onResize, false);
   registerServiceWorker();
+  requestWakeLock();
 })();

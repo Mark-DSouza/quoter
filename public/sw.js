@@ -10,8 +10,16 @@
 // the page keeps its own last good quote in localStorage for when that fails.
 "use strict";
 
-var CACHE_NAME = "quoter-shell-v1";
-var SHELL = ["/", "/style.css", "/app.js"];
+var CACHE_NAME = "quoter-shell-v2";
+var SHELL = [
+  "/",
+  "/style.css",
+  "/app.js",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png"
+];
 
 self.addEventListener("install", function (event) {
   event.waitUntil(
