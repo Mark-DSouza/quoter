@@ -31,6 +31,9 @@
   // Largest font size at which the quote and author fit the screen, found by
   // bisection. The card's width is fixed so the text wraps inside it; a long
   // unbreakable word shows up as horizontal overflow and also counts as a miss.
+  // Words are kept whole while measuring, so the text shrinks before a word is
+  // split; afterwards style.css lets a word that still doesn't fit at the
+  // minimum size wrap mid-word instead of being clipped.
   function fit() {
     var width = window.innerWidth || root.clientWidth;
     var height = window.innerHeight || root.clientHeight;
@@ -39,6 +42,7 @@
     var availHeight = Math.max(height - 2 * pad, 50);
 
     card.style.width = availWidth + "px";
+    setWordBreaking(false);
 
     var lo = MIN_FONT_PX;
     var hi = Math.max(Math.floor(availHeight / 3), MIN_FONT_PX);
@@ -52,6 +56,14 @@
       }
     }
     card.style.fontSize = lo + "px";
+    setWordBreaking(true);
+  }
+
+  // "normal" overrides the stylesheet's break-word; "" hands control back to it.
+  function setWordBreaking(on) {
+    var value = on ? "" : "normal";
+    card.style.wordWrap = value;
+    card.style.overflowWrap = value;
   }
 
   function drift() {
@@ -71,85 +83,80 @@
 
   // ---- Showing a quote ----------------------------------------------------
 
-  function draw(item) {
-    quoteEl.textContent = item.quote;
-    authorEl.textContent = item.author ? "\u2014\u00a0" + item.author : "";
-    authorEl.style.display = item.author ? "" : "none";
+  // The staleness marker changes together with the text, not before the fade.
+  function draw(quote) {
+    quoteEl.textContent = quote.quote;
+    authorEl.textContent = quote.author ? "\u2014\u00a0" + quote.author : "";
+    authorEl.style.display = quote.author ? "" : "none";
+    shownFetchedAt = quote.fetchedAt || null;
+    applyStaleness();
     fit();
     drift();
   }
 
   // Swaps the text in place, fading out and back in, only when it changed.
-  function show(item, key) {
+  function show(quote, key) {
     if (key === shownKey) return;
     var first = shownKey === null;
     shownKey = key;
     if (swapTimer) clearTimeout(swapTimer);
     if (first) {
-      draw(item);
+      draw(quote);
       return;
     }
     addClass(card, "fading");
     swapTimer = setTimeout(function () {
       swapTimer = null;
-      draw(item);
+      draw(quote);
       removeClass(card, "fading");
     }, FADE_MS);
   }
 
-  function showQuote(data) {
-    shownFetchedAt = data.fetchedAt;
-    applyStaleness();
-    show(data, "q:" + data.fetchedAt + "\n" + data.quote + "\n" + data.author);
+  function showQuote(quote) {
+    show(quote, quoteIdentity(quote));
   }
 
   function showPlaceholder() {
-    shownFetchedAt = null;
-    applyStaleness();
     show(PLACEHOLDER, "placeholder");
+  }
+
+  // The Worker stamps fetchedAt on each quote it stores, so it alone tells one
+  // quote from the next. Without it, fall back to the text itself.
+  function quoteIdentity(quote) {
+    return quote.fetchedAt ? "fetched:" + quote.fetchedAt : "text:" + quote.quote + "\n" + quote.author;
   }
 
   // ---- Last good quote ----------------------------------------------------
 
   // localStorage can be missing, disabled or full; then the page simply
-  // starts from "Loading…" as it would on a first visit.
-  function storage() {
+  // starts from "Loading…" as it would on a first visit, and a quote that
+  // couldn't be saved still shows, it just won't survive a reload.
+  function withStorage(use, fallback) {
     try {
-      return window.localStorage || null;
+      var store = window.localStorage;
+      return store ? use(store) : fallback;
     } catch (e) {
-      return null;
+      return fallback;
     }
   }
 
   function loadSaved() {
-    var store = storage();
-    if (!store) return null;
-    try {
-      var data = JSON.parse(store.getItem(STORAGE_KEY));
-      return isQuote(data) ? data : null;
-    } catch (e) {
-      return null;
-    }
+    return withStorage(function (store) {
+      var quote = JSON.parse(store.getItem(STORAGE_KEY));
+      return isQuote(quote) ? quote : null;
+    }, null);
   }
 
-  function save(data) {
-    var store = storage();
-    if (!store) return;
-    try {
-      store.setItem(STORAGE_KEY, JSON.stringify({ quote: data.quote, author: data.author, fetchedAt: data.fetchedAt }));
-    } catch (e) {
-      // Not saved; the quote still shows, it just won't survive a reload.
-    }
+  function save(quote) {
+    withStorage(function (store) {
+      store.setItem(STORAGE_KEY, JSON.stringify({ quote: quote.quote, author: quote.author, fetchedAt: quote.fetchedAt }));
+    });
   }
 
   function forgetSaved() {
-    var store = storage();
-    if (!store) return;
-    try {
+    withStorage(function (store) {
       store.removeItem(STORAGE_KEY);
-    } catch (e) {
-      // Nothing to do.
-    }
+    });
   }
 
   // ---- Staleness marker ---------------------------------------------------
@@ -170,12 +177,12 @@
 
   // ---- Fetching -----------------------------------------------------------
 
-  function isQuote(data) {
-    return !!data && typeof data.quote === "string" && typeof data.author === "string";
+  function isQuote(value) {
+    return !!value && typeof value.quote === "string" && typeof value.author === "string";
   }
 
   // On a network error or a bad response the current text simply stays.
-  function check() {
+  function refreshQuote() {
     if (requestInFlight) return;
     requestInFlight = true;
     var xhr = new XMLHttpRequest();
@@ -190,15 +197,15 @@
         return;
       }
       if (xhr.status !== 200) return;
-      var data;
+      var quote;
       try {
-        data = JSON.parse(xhr.responseText);
+        quote = JSON.parse(xhr.responseText);
       } catch (e) {
         return;
       }
-      if (!isQuote(data)) return;
-      save(data);
-      showQuote(data);
+      if (!isQuote(quote)) return;
+      save(quote);
+      showQuote(quote);
     };
     xhr.send();
   }
@@ -251,11 +258,15 @@
   // the page is hidden, so this runs again each time the page becomes visible.
   // Browsers without the Wake Lock API, or that refuse the request (no secure
   // context, battery saver, no user activation yet), simply skip it.
+  //
+  // The held lock is forgotten on its "release" event. WakeLockSentinel.released
+  // isn't used: Chrome 84-86 don't have it. A lock without addEventListener is
+  // never kept, so the next call asks again rather than trusting a dropped lock.
   var wakeLock = null;
 
   function requestWakeLock() {
     if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") return;
-    if (wakeLock && !wakeLock.released) return;
+    if (wakeLock) return;
     var pending;
     try {
       pending = navigator.wakeLock.request("screen");
@@ -264,7 +275,11 @@
     }
     if (!pending || typeof pending.then !== "function") return;
     pending.then(function (lock) {
+      if (!lock || typeof lock.addEventListener !== "function") return;
       wakeLock = lock;
+      lock.addEventListener("release", function () {
+        if (wakeLock === lock) wakeLock = null;
+      }, false);
     }, function () {
       // Refused; the screen follows the device's own timeout instead.
     });
@@ -279,7 +294,7 @@
 
   function onBecameVisible() {
     onClockTick();
-    check();
+    refreshQuote();
     requestWakeLock();
   }
 
@@ -309,8 +324,8 @@
   } else {
     fit();
   }
-  check();
-  setInterval(check, POLL_MS);
+  refreshQuote();
+  setInterval(refreshQuote, POLL_MS);
   setInterval(onClockTick, CLOCK_CHECK_MS);
   watchVisibility();
   window.addEventListener("resize", onResize, false);

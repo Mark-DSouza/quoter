@@ -26,10 +26,10 @@ Claude Warmup (hourly at :43 UTC, Haiku)
   - Any other method gets 405.
 - **Page** (`public/`): plain HTML, CSS and ES5 JavaScript, with no framework and no build step, because the tablet's
   Chrome version is unknown. It fits the text to the screen, dims between 22:00 and 07:00 local time, shifts the text
-  a few pixels on each new quote (against burn-in), and shows "Last new quote N h ago" when the quote is more than 3
-  hours old. It keeps the last good quote in localStorage, and a service worker (`public/sw.js`) caches the app shell
-  so the page starts offline. It is installable as a full-screen PWA and asks for a Wake Lock where the browser
-  supports one. Each of these features is checked for before use.
+  a few pixels on each new quote (against burn-in), and shows "Last new quote N h ago" when the quote is stale
+  (fetched more than 3 hours ago). It keeps the last good quote in localStorage, and a service worker
+  (`public/sw.js`) caches the app shell so the page starts offline. It is installable as a full-screen PWA and asks
+  for a Wake Lock where the browser supports one. Each of these features is checked for before use.
 - **Scheduled task** (`scheduled-task/prompt.md`): the canonical prompt. It is a bash script, and the prompt tells
   Haiku to run it verbatim. Haiku is unreliable when it rewrites the script itself. The Worker URL is written into
   the script; the token comes from the environment.

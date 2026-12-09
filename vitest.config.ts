@@ -1,5 +1,5 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [
@@ -10,4 +10,9 @@ export default defineConfig({
       },
     }),
   ],
+  test: {
+    // Agent worktrees live under .claude/worktrees/ inside the repo; their copies
+    // of the tests must not run as part of this checkout's suite.
+    exclude: [...configDefaults.exclude, ".claude/**"],
+  },
 });
