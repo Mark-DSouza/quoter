@@ -1,0 +1,2 @@
+/* Neutralize only the random burn-in offset when comparing screenshots. */
+#card { top: 0 !important; left: 0 !important; }

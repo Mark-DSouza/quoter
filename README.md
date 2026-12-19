@@ -51,8 +51,30 @@ npm run typecheck
 The dev, test and deploy scripts build the galaxy automatically. Rerun `npm run build` after editing `scene/`
 while the dev server is running. The generated script is gitignored and cached for offline use.
 
-The tests cover particle counts, ribbon geometry and the Worker's HTTP interface, including API status codes and bodies and whether the page, manifest, icons and
-service worker are served. The page's behaviour (sizing, dimming, staleness, offline, Wake Lock) is checked by hand.
+### Continuous integration
+
+Pull requests and pushes to `main` run two GitHub Actions jobs. The first checks TypeScript, the Worker API,
+offline assets, and particle geometry. The second runs Chromium against a local Worker on port 8799 with
+isolated KV storage. It needs no production secrets.
+
+To run the browser suite on Ubuntu 24.04 with Node 24 and DejaVu fonts installed, use
+
+```sh
+npx playwright install --with-deps --only-shell chromium
+npm run test:browser
+```
+
+Playwright compares day and night screenshots using a fixed clock and quote. It also checks rotation, reduced
+motion, hourly changes, GPU fallback and offline startup. For intentional visual changes, run
+`npm run test:browser -- --update-snapshots=all` on Linux, review the PNGs in `e2e/` and commit them. CI uploads
+screenshots, diffs and traces on failure for seven days.
+
+The performance checks limit the gzipped GPU bundle to 350 KiB and check the two instanced particle draws
+and triangle counts at full density. Software-rendered FPS is reported in the job summary. Compare FPS and
+power consumption on the wall tablet itself before drawing conclusions about hardware performance.
+
+### Manual checks
+
 To check it by hand, put `QUOTER_TOKEN=<any local value>` in `.dev.vars` (gitignored), run `npm run dev`, POST a
 quote to `http://localhost:8787/api/quote` with that token, and open the page.
 

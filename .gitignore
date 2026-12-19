@@ -6,3 +6,6 @@ public/galaxy-3d.js
 .env*
 !.env.example
 .claude/worktrees/
+
+test-results/
+playwright-report/

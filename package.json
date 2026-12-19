@@ -10,11 +10,14 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
+    "pretest:browser": "npm run build",
+    "test:browser": "playwright test",
     "typecheck": "tsc --noEmit",
     "cf-typegen": "wrangler types"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.3",
+    "@playwright/test": "1.66.1",
     "esbuild": "0.28.2",
     "three": "0.187.0",
     "typescript": "^7.0.2",
