@@ -12,12 +12,14 @@
 // the page keeps its own last good quote in localStorage for when that fails.
 "use strict";
 
-var CACHE_NAME = "quoter-shell-v3";
+var CACHE_NAME = "quoter-shell-v8";
 var NETWORK_TIMEOUT_MS = 4000;
 var SHELL = [
   "/",
   "/style.css",
   "/app.js",
+  "/galaxy.js",
+  "/galaxy-3d.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",

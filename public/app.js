@@ -38,14 +38,14 @@
     var width = window.innerWidth || root.clientWidth;
     var height = window.innerHeight || root.clientHeight;
     var pad = Math.round(Math.min(width, height) * 0.06) + DRIFT_PX;
-    var availWidth = Math.max(width - 2 * pad, 50);
+    var availWidth = Math.max(Math.min(width - 2 * pad, Math.round(width * 0.78)), 50);
     var availHeight = Math.max(height - 2 * pad, 50);
 
     card.style.width = availWidth + "px";
     setWordBreaking(false);
 
     var lo = MIN_FONT_PX;
-    var hi = Math.max(Math.floor(availHeight / 3), MIN_FONT_PX);
+    var hi = Math.max(Math.floor(Math.min(width * 0.075, height * 0.095)), MIN_FONT_PX);
     while (lo < hi) {
       var mid = Math.ceil((lo + hi) / 2);
       card.style.fontSize = mid + "px";
@@ -318,6 +318,13 @@
   }
 
   applyPalette();
+  // Opening index.html directly has no Worker to serve /api/quote.
+  if (window.location.protocol === "file:") {
+    showQuote({ quote: "The only way out is through.", author: "Robert Frost" });
+    setInterval(onClockTick, CLOCK_CHECK_MS);
+    window.addEventListener("resize", onResize, false);
+    return;
+  }
   var saved = loadSaved();
   if (saved) {
     showQuote(saved);
