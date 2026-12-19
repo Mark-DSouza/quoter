@@ -548,6 +548,15 @@ export async function create(onLost) {
   const renderer = new THREE.WebGPURenderer({ antialias: false, alpha: false })
   renderer.toneMapping = THREE.NeutralToneMapping
   await renderer.init()
+  // WebGL 2 alone doesn't guarantee renderable RGBA16F bloom targets.
+  // An incomplete framebuffer reports a GL error without throwing in JS.
+  if (renderer.backend.isWebGLBackend) {
+    const gl = renderer.getContext()
+    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
+      renderer.dispose()
+      return null
+    }
+  }
   renderer.onDeviceLost = onLost
   const camera = new THREE.PerspectiveCamera(61, 1, 0.01, 400)
   const scene = new THREE.Scene()

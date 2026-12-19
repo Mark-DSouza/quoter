@@ -33,7 +33,7 @@ Claude Warmup (hourly at :43 UTC, Haiku)
 - **Galaxy**: `public/galaxy.js` seeds a scene from the current hour, animates it and handles Canvas 2D fallback.
   The WebGPU/WebGL 2 renderer in `scene/riotters.js` adapts the [Galaxy Scene HTML export by Riotters R&D](https://riotters.dev/galaxy-scene).
   The GPU renderer keeps 230,000 particles and draws on each animation frame. The lighter Canvas 2D
-  fallback targets 30 fps on older tablets.
+  fallback targets 30 fps on older tablets, including WebGL 2 devices without float color buffers.
   Both renderers pause when hidden and show a still scene when reduced motion is enabled.
 - **Scheduled task** (`scheduled-task/prompt.md`): the canonical prompt. It is a bash script, and the prompt tells
   Haiku to run it verbatim. Haiku is unreliable when it rewrites the script itself. The Worker URL is written into
@@ -49,7 +49,8 @@ npm run typecheck
 ```
 
 The dev, test and deploy scripts build the galaxy automatically. Rerun `npm run build` after editing `scene/`
-while the dev server is running. The generated script is gitignored and cached for offline use.
+while the dev server is running. The generated script is gitignored. The service worker caches it separately
+so a failed download still leaves the quote display and Canvas 2D available offline.
 
 ### Continuous integration
 
@@ -65,7 +66,8 @@ npm run test:browser
 ```
 
 Playwright compares day and night screenshots using a fixed clock and quote. It also checks rotation, reduced
-motion, hourly changes, GPU fallback and offline startup. For intentional visual changes, run
+motion, GPU animation and hourly changes, GPU fallback and offline startup with and without the 3D bundle.
+For intentional visual changes, run
 `npm run test:browser -- --update-snapshots=all` on Linux, review the PNGs in `e2e/` and commit them. CI uploads
 screenshots, diffs and traces on failure for seven days.
 

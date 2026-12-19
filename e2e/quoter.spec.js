@@ -23,6 +23,76 @@ test("daytime GPU scene at full density", async ({ page }) => {
   await expect(page).toHaveScreenshot("daytime.png");
 });
 
+test("GPU particles move and switch to the next hour's scene", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 200 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // Read back the completed frame directly instead of racing the compositor.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "gpu", { value: undefined });
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, options) {
+      if (type === "webgl2") options = { ...options, preserveDrawingBuffer: true };
+      return original.call(this, type, options);
+    };
+  });
+  await page.clock.install({ time: noon });
+  await page.clock.pauseAt(new Date("2026-12-19T12:59:56Z"));
+  await fixedQuote(page);
+
+  const frame = async () => {
+    await expect(page.locator("#galaxy canvas")).toHaveAttribute("data-particles", "230000");
+    return page.locator("#galaxy canvas").evaluate(canvas => canvas.toDataURL());
+  };
+  const first = await frame();
+  const card = page.locator("#card");
+  const position = await card.boundingBox();
+  // Skip to the last animation frame of the two-second interval.
+  await page.clock.fastForward(1984);
+  await page.clock.runFor(16);
+  const moved = await frame();
+  expect(moved !== first, "The GPU frame should change within the hour").toBe(true);
+  await page.clock.fastForward(2000);
+  const next = await frame();
+  expect(next !== moved, "The hour boundary should change the scene").toBe(true);
+  expect(await card.boundingBox()).toEqual(position);
+  await expect(page.locator("#quote")).toHaveText(quote.quote);
+
+  // A restart at 13:00 must reproduce the result of crossing the boundary.
+  // This distinguishes reseeding from simply advancing the old animation.
+  await page.reload();
+  const reloaded = await frame();
+  expect(reloaded === next, "The new scene should match a fresh load at 13:00").toBe(true);
+});
+
+test("WebGL 2 without float color buffers keeps the working 2D scene", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 200 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "gpu", { value: undefined });
+    const gl = WebGL2RenderingContext.prototype;
+    const original = gl.getExtension;
+    gl.getExtension = function (name) {
+      if (name === "EXT_color_buffer_float" || name === "EXT_color_buffer_half_float") {
+        window.floatBufferRequested = true;
+        return null;
+      }
+      return original.call(this, name);
+    };
+  });
+  await fixedQuote(page);
+  await page.waitForFunction(() => window.floatBufferRequested);
+  await expectCanvasFallback(page);
+});
+
+async function expectCanvasFallback(page) {
+  const canvas = page.locator("#galaxy canvas");
+  await expect(canvas).not.toHaveAttribute("data-particles");
+  const visible = await canvas.evaluate(element => {
+    const ctx = element.getContext("2d");
+    return ctx && ctx.getImageData(0, 0, 32, 32).data.some((v, i) => i % 4 !== 3 && v > 0);
+  });
+  expect(visible).toBe(true);
+}
+
 test("night on a phone when the GPU bundle fails to load", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date("2026-12-19T23:00:00Z"));
@@ -69,20 +139,37 @@ test("long quotes stay on screen when the tablet rotates", async ({ page }) => {
 test.describe("offline startup", () => {
   test.use({ serviceWorkers: "allow" });
 
-  test("reloads the saved quote and the GPU bundle without the network", async ({ page, context, request }) => {
+  test.beforeEach(async ({ page, request }) => {
     await page.setViewportSize({ width: 320, height: 200 });
     const result = await request.post("/api/quote", {
       headers: { Authorization: "Bearer local-e2e" },
       data: quote,
     });
     expect(result.ok()).toBeTruthy();
+  });
+
+  async function reloadOffline(page, context) {
     await openQuote(page);
-    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
     await context.setOffline(true);
     const response = await page.reload();
     expect(response.fromServiceWorker()).toBe(true);
     await expect(page.locator("#quote")).toHaveText(quote.quote);
+  }
+
+  test("reloads the saved quote and the GPU bundle without the network", async ({ page, context }) => {
+    await reloadOffline(page, context);
     await expect(page.locator("#galaxy canvas")).toHaveAttribute("data-particles", "230000");
+  });
+
+  test("installs the core shell even when the optional GPU bundle is missing", async ({ page, context }) => {
+    let workerRequestedBundle = false;
+    await context.route("**/galaxy-3d.js", route => {
+      if (route.request().serviceWorker()) workerRequestedBundle = true;
+      return route.fulfill({ status: 404, body: "" });
+    });
+    await reloadOffline(page, context);
+    expect(workerRequestedBundle).toBe(true);
+    await expectCanvasFallback(page);
   });
 });

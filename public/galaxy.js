@@ -199,6 +199,7 @@
     script.onload = function () {
       if (!window.GalaxyScene) return;
       window.GalaxyScene.create(useFallback).then(function (scene) {
+        if (!scene) return; // This WebGL backend can't render the bloom targets.
         gpu = scene;
         container.replaceChild(gpu.canvas, canvas);
         particles.length = 0;

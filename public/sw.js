@@ -12,14 +12,13 @@
 // the page keeps its own last good quote in localStorage for when that fails.
 "use strict";
 
-var CACHE_NAME = "quoter-shell-v8";
+var CACHE_NAME = "quoter-shell-v9";
 var NETWORK_TIMEOUT_MS = 4000;
 var SHELL = [
   "/",
   "/style.css",
   "/app.js",
   "/galaxy.js",
-  "/galaxy-3d.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -29,7 +28,12 @@ var SHELL = [
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(SHELL);
+      return cache.addAll(SHELL).then(function () {
+        // Keep the complete 2D shell installable when the optional bundle fails.
+        return cache.add("/galaxy-3d.js").catch(function () {
+          // The fetch handler will cache it on the next successful request.
+        });
+      });
     }).then(function () {
       return self.skipWaiting();
     })
