@@ -24,12 +24,17 @@ Claude Warmup (hourly at :43 UTC, Haiku)
     most 1000 characters once trimmed (400 otherwise). The Worker sets `fetchedAt` itself and overwrites the
     previous quote.
   - Any other method gets 405.
-- **Page** (`public/`): plain HTML, CSS and ES5 JavaScript, with no framework and no build step, because the tablet's
-  Chrome version is unknown. It fits the text to the screen, dims between 22:00 and 07:00 local time, shifts the text
+- **Page** (`public/`): the quote display uses plain HTML, CSS and ES5 JavaScript because the tablet's Chrome version is
+  unknown. It fits the text to the screen, dims between 22:00 and 07:00 local time, shifts the text
   a few pixels on each new quote (against burn-in), and shows "Last new quote N h ago" when the quote is stale
   (fetched more than 3 hours ago). It keeps the last good quote in localStorage, and a service worker
   (`public/sw.js`) caches the app shell so the page starts offline. It is installable as a full-screen PWA and asks
   for a Wake Lock where the browser supports one. Each of these features is checked for before use.
+- **Galaxy**: `public/galaxy.js` seeds a scene from the current hour, animates it and handles Canvas 2D fallback.
+  The WebGPU/WebGL 2 renderer in `scene/riotters.js` adapts the [Galaxy Scene HTML export by Riotters R&D](https://riotters.dev/galaxy-scene).
+  The GPU renderer keeps 230,000 particles and draws on each animation frame. The lighter Canvas 2D
+  fallback targets 30 fps on older tablets, including WebGL 2 devices without float color buffers.
+  Both renderers pause when hidden and show a still scene when reduced motion is enabled.
 - **Scheduled task** (`scheduled-task/prompt.md`): the canonical prompt. It is a bash script, and the prompt tells
   Haiku to run it verbatim. Haiku is unreliable when it rewrites the script itself. The Worker URL is written into
   the script; the token comes from the environment.
@@ -38,12 +43,43 @@ Claude Warmup (hourly at :43 UTC, Haiku)
 
 ```sh
 npm ci
+npm run build       # bundles Three.js and the scene into public/galaxy-3d.js
 npm test            # Vitest in a local Workers runtime with in-memory KV
 npm run typecheck
 ```
 
-The tests cover the Worker's HTTP interface only: API status codes and bodies, and that the page, manifest, icons and
-service worker are served. The page's behaviour (sizing, dimming, staleness, offline, Wake Lock) is checked by hand.
+The dev, test and deploy scripts build the galaxy automatically. Rerun `npm run build` after editing `scene/`
+while the dev server is running. The generated script is gitignored. Quoter registers the service worker
+without waiting for the 3D script. Once the core files are cached, the worker waits up to four seconds to
+cache the optional script. If that download stalls or fails, the saved quote and Canvas 2D galaxy still
+work offline. A later successful download can populate the cache.
+
+### Continuous integration
+
+Pull requests and pushes to `main` run two GitHub Actions jobs. The first checks TypeScript, the Worker API,
+offline assets, and particle geometry. The second runs Chromium against a local Worker on port 8799 with
+isolated KV storage. It needs no production secrets.
+
+To run the browser suite on Ubuntu 24.04 with Node 24 and DejaVu fonts installed, use
+
+```sh
+npx playwright install --with-deps --only-shell chromium
+npm run test:browser
+```
+
+Playwright compares day and night screenshots using a fixed clock and quote. The motion check isolates particle
+trails so twinkling stars alone cannot pass it. Other checks cover rotation, reduced motion, hourly scene
+changes, GPU fallback and offline startup with a cached, missing or stalled 3D script.
+For intentional visual changes, run
+`npm run test:browser -- --update-snapshots=all` on Linux, review the PNGs in `e2e/` and commit them. CI uploads
+screenshots, diffs and traces on failure for seven days.
+
+The performance checks limit the gzipped GPU bundle to 350 KiB and check the two instanced particle draws
+and triangle counts at full density. Software-rendered FPS is reported in the job summary. Compare FPS and
+power consumption on the wall tablet itself before drawing conclusions about hardware performance.
+
+### Manual checks
+
 To check it by hand, put `QUOTER_TOKEN=<any local value>` in `.dev.vars` (gitignored), run `npm run dev`, POST a
 quote to `http://localhost:8787/api/quote` with that token, and open the page.
 

@@ -39,7 +39,7 @@ describe("the page", () => {
 
   it("links a stylesheet that is served as CSS", async () => {
     const page = await (await get("/")).text();
-    expect(page).toContain('href="/style.css"');
+    expect(page).toContain('href="./style.css"');
     const res = await get("/style.css");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/css");
@@ -47,6 +47,16 @@ describe("the page", () => {
 });
 
 describe("the service worker", () => {
+  it("includes both galaxy renderers in the offline shell", async () => {
+    const worker = await (await get("/sw.js")).text();
+    for (const path of ["/galaxy.js", "/galaxy-3d.js"]) {
+      expect(worker).toContain(JSON.stringify(path));
+      const script = await get(path);
+      expect(script.status).toBe(200);
+      expect(script.headers.get("content-type")).toContain("javascript");
+    }
+  });
+
   it("is served as JavaScript at /sw.js, for a root-wide scope", async () => {
     const res = await get("/sw.js");
     expect(res.status).toBe(200);
@@ -80,7 +90,7 @@ async function manifest(): Promise<Manifest> {
 describe("the web app manifest", () => {
   it("is linked from the page", async () => {
     const page = await (await get("/")).text();
-    expect(page).toMatch(/<link rel="manifest" href="\/manifest\.webmanifest">/);
+    expect(page).toContain('<link rel="manifest" href="./manifest.webmanifest">');
   });
 
   it("has what Chrome needs to offer an install, launching full-screen", async () => {

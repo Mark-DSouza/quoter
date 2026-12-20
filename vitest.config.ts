@@ -13,6 +13,6 @@ export default defineConfig({
   test: {
     // Agent worktrees live under .claude/worktrees/ inside the repo; their copies
     // of the tests must not run as part of this checkout's suite.
-    exclude: [...configDefaults.exclude, ".claude/**"],
+    exclude: [...configDefaults.exclude, "e2e/**", ".claude/**"],
   },
 });

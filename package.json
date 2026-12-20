@@ -3,14 +3,23 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node scene/build.mjs",
+    "predev": "npm run build",
+    "predeploy": "npm run build",
+    "pretest": "npm run build",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
+    "pretest:browser": "npm run build",
+    "test:browser": "playwright test",
     "typecheck": "tsc --noEmit",
     "cf-typegen": "wrangler types"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.3",
+    "@playwright/test": "1.66.1",
+    "esbuild": "0.28.2",
+    "three": "0.187.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
     "wrangler": "^4.171.0"

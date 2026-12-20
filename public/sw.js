@@ -12,22 +12,44 @@
 // the page keeps its own last good quote in localStorage for when that fails.
 "use strict";
 
-var CACHE_NAME = "quoter-shell-v3";
+var CACHE_NAME = "quoter-shell-v10";
 var NETWORK_TIMEOUT_MS = 4000;
 var SHELL = [
   "/",
   "/style.css",
   "/app.js",
+  "/galaxy.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-maskable-512.png"
 ];
 
+// Give the optional renderer a bounded chance to cache. Older browsers
+// without AbortController must also be able to activate the core shell.
+function cacheGalaxy(cache) {
+  return new Promise(function (resolve) {
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) controller.abort();
+      resolve();
+    }, NETWORK_TIMEOUT_MS);
+    function done() {
+      clearTimeout(timer);
+      resolve();
+    }
+    var request = new Request("/galaxy-3d.js", controller ? { signal: controller.signal } : {});
+    // The fetch handler can cache a later successful request.
+    cache.add(request).then(done, done);
+  });
+}
+
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(SHELL);
+      return cache.addAll(SHELL).then(function () {
+        return cacheGalaxy(cache);
+      });
     }).then(function () {
       return self.skipWaiting();
     })
