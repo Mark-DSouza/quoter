@@ -49,8 +49,10 @@ npm run typecheck
 ```
 
 The dev, test and deploy scripts build the galaxy automatically. Rerun `npm run build` after editing `scene/`
-while the dev server is running. The generated script is gitignored. The service worker caches it separately
-so a failed download still leaves the quote display and Canvas 2D available offline.
+while the dev server is running. The generated script is gitignored. Quoter registers the service worker
+without waiting for the 3D script. Once the core files are cached, the worker waits up to four seconds to
+cache the optional script. If that download stalls or fails, the saved quote and Canvas 2D galaxy still
+work offline. A later successful download can populate the cache.
 
 ### Continuous integration
 
@@ -65,8 +67,9 @@ npx playwright install --with-deps --only-shell chromium
 npm run test:browser
 ```
 
-Playwright compares day and night screenshots using a fixed clock and quote. It also checks rotation, reduced
-motion, GPU animation and hourly changes, GPU fallback and offline startup with and without the 3D bundle.
+Playwright compares day and night screenshots using a fixed clock and quote. The motion check isolates particle
+trails so twinkling stars alone cannot pass it. Other checks cover rotation, reduced motion, hourly scene
+changes, GPU fallback and offline startup with a cached, missing or stalled 3D script.
 For intentional visual changes, run
 `npm run test:browser -- --update-snapshots=all` on Linux, review the PNGs in `e2e/` and commit them. CI uploads
 screenshots, diffs and traces on failure for seven days.

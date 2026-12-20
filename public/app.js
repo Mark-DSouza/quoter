@@ -245,11 +245,10 @@
   // without it still show and refresh quotes; they just need the network to load.
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
-    window.addEventListener("load", function () {
-      navigator.serviceWorker.register("/sw.js").then(null, function () {
-        // Registration failed (e.g. not a secure context); carry on without it.
-      });
-    }, false);
+    // The optional GPU script can delay window.load on a slow connection.
+    navigator.serviceWorker.register("/sw.js").then(null, function () {
+      // Registration failed (e.g. not a secure context); carry on without it.
+    });
   }
 
   // ---- Keeping the screen on ----------------------------------------------

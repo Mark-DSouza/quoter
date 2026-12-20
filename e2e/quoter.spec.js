@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BATCH } from "../scene/ribbons.js";
 
 const quote = { quote: "The only way out is through.", author: "Robert Frost" };
 const noon = new Date("2026-12-19T12:00:00Z");
@@ -9,8 +10,8 @@ async function fixedQuote(page) {
   await openQuote(page);
 }
 
-async function openQuote(page) {
-  await page.goto("/");
+async function openQuote(page, waitUntil = "load") {
+  await page.goto("/", { waitUntil });
   await expect(page.locator("#quote")).toHaveText(quote.quote);
   await expect(page.locator("#author")).toContainText(quote.author);
   await expect(page.locator("#galaxy")).toHaveAttribute("aria-hidden", "true");
@@ -26,15 +27,24 @@ test("daytime GPU scene at full density", async ({ page }) => {
 test("GPU particles move and switch to the next hour's scene", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 200 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  // Read back the completed frame directly instead of racing the compositor.
-  await page.addInitScript(() => {
+  // The noon preset has no surface ripples. Omit the star and dot quads
+  // so changing their brightness cannot pass the orbital motion check.
+  await page.addInitScript(batch => {
+    const gl = WebGL2RenderingContext.prototype;
+    const draw = gl.drawElementsInstanced;
+    gl.drawElementsInstanced = function (mode, count) {
+      if (count === 6 || count === 6 * batch) return;
+      return draw.apply(this, arguments);
+    };
+
+    // Read back the completed frame directly instead of racing the compositor.
     Object.defineProperty(navigator, "gpu", { value: undefined });
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (type, options) {
       if (type === "webgl2") options = { ...options, preserveDrawingBuffer: true };
       return original.call(this, type, options);
     };
-  });
+  }, BATCH);
   await page.clock.install({ time: noon });
   await page.clock.pauseAt(new Date("2026-12-19T12:59:56Z"));
   await fixedQuote(page);
@@ -50,7 +60,7 @@ test("GPU particles move and switch to the next hour's scene", async ({ page }) 
   await page.clock.fastForward(1984);
   await page.clock.runFor(16);
   const moved = await frame();
-  expect(moved !== first, "The GPU frame should change within the hour").toBe(true);
+  expect(moved !== first, "The particle trails should move without twinkling stars or dots").toBe(true);
   await page.clock.fastForward(2000);
   const next = await frame();
   expect(next !== moved, "The hour boundary should change the scene").toBe(true);
@@ -149,7 +159,8 @@ test.describe("offline startup", () => {
   });
 
   async function reloadOffline(page, context) {
-    await openQuote(page);
+    // Do not wait for the optional script to finish before checking control.
+    await openQuote(page, "domcontentloaded");
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
     await context.setOffline(true);
     const response = await page.reload();
@@ -161,6 +172,24 @@ test.describe("offline startup", () => {
     await reloadOffline(page, context);
     await expect(page.locator("#galaxy canvas")).toHaveAttribute("data-particles", "230000");
   });
+
+  for (const stalled of ["page", "worker"]) {
+    test(`offline startup survives a stalled GPU request from the ${stalled}`, async ({ page, context }) => {
+      let held;
+      await context.route("**/galaxy-3d.js", route => {
+        const source = route.request().serviceWorker() ? "worker" : "page";
+        if (source === stalled && !held) {
+          held = route; // Leave the request pending through activation.
+          return;
+        }
+        return route.abort();
+      });
+
+      await reloadOffline(page, context);
+      expect(held).toBeDefined();
+      await expectCanvasFallback(page);
+    });
+  }
 
   test("installs the core shell even when the optional GPU bundle is missing", async ({ page, context }) => {
     let workerRequestedBundle = false;
